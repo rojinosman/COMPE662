@@ -51,10 +51,10 @@ int platform_send(struct node *core, const uint8_t *data, size_t length,
         LOG_WRN("TEST_HIDE_ROOT_TX");
         return 0;
     }
-    if (invalid_remaining != 0 && length == MESSAGE_WIRE_SIZE &&
-        data[3] == MESSAGE_PROBE) {
-        uint8_t invalid[MESSAGE_WIRE_SIZE];
-        memcpy(invalid, data, sizeof(invalid));
+    if (invalid_remaining != 0 && length >= MESSAGE_HEADER_SIZE &&
+        length <= MESSAGE_MAX_WIRE_SIZE && data[3] == MESSAGE_PROBE) {
+        uint8_t invalid[MESSAGE_MAX_WIRE_SIZE];
+        memcpy(invalid, data, length);
         if ((invalid_remaining & 1u) == 0) {
             invalid[0] = 'X';
         } else {
@@ -62,9 +62,9 @@ int platform_send(struct node *core, const uint8_t *data, size_t length,
         }
         invalid_remaining--;
         LOG_WRN("TEST_INVALID_PROBE remaining=%u", invalid_remaining);
-        return radio_send(invalid, sizeof(invalid), destination);
+        return radio_send(invalid, length, destination);
     }
-    if (drops_remaining != 0 && length == MESSAGE_WIRE_SIZE &&
+    if (drops_remaining != 0 && length >= MESSAGE_HEADER_SIZE &&
         data[3] == NODE_TEST_DROP_TYPE) {
         drops_remaining--;
         LOG_WRN("TEST_DROP type=%u remaining=%u",

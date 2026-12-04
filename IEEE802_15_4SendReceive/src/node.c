@@ -120,7 +120,7 @@ int16_t listening_power(const struct node *node)
 int send_message(struct node *node, const struct message *message, uint16_t mac_destination)
 {
     static const int16_t powers[] = NODE_DISCOVERY_POWERS_DBM;
-    uint8_t data[MESSAGE_WIRE_SIZE];
+    uint8_t data[MESSAGE_MAX_WIRE_SIZE];
     bool to_parent = node->role == ROLE_NODE && mac_destination == node->parent &&
                      node->parent != UNASSIGNED_ADDRESS;
     bool probe_reply = message->type == MESSAGE_HEARTBEAT &&
@@ -128,6 +128,7 @@ int send_message(struct node *node, const struct message *message, uint16_t mac_
     int16_t listen = listening_power(node);
     int16_t power = listen;
     struct message copy = *message;
+    int encoded;
     int ret;
 
     if (message->type == MESSAGE_PROBE) {
@@ -138,12 +139,14 @@ int send_message(struct node *node, const struct message *message, uint16_t mac_
         power = message->tx_dbm;
     }
     copy.tx_dbm = (int8_t)power;
-    ret = message_encode(&copy, data, sizeof(data));
-    if (ret == 0) {
+    encoded = message_encode(&copy, data, sizeof(data));
+    if (encoded < 0) {
+        ret = encoded;
+    } else {
         ret = platform_set_tx_power(node, power);
-    }
-    if (ret == 0) {
-        ret = platform_send(node, data, sizeof(data), mac_destination);
+        if (ret == 0) {
+            ret = platform_send(node, data, (size_t)encoded, mac_destination);
+        }
     }
     if (power != listen) {
         (void)platform_set_tx_power(node, listen);
