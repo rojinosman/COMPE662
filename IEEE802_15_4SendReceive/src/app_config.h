@@ -15,7 +15,9 @@
  * advertisements (address, hop, transmit power). Neighbors already on the tree
  * broadcast every NODE_HEARTBEAT_MS, so a quiet listen can pick a parent with
  * the usual comparison rules and skip the PROBE sweep.
- * After the window, if nobody qualified, it runs the power sweep below.
+ * If nobody qualifies, the board raises transmit power on the existing rungs
+ * below. If the listen window hears nobody, it falls back to a full sweep so a
+ * board with no network still searches (Test 6: no root, never DATA).
  *
  * Sweep: probe at each power, lowest first, NODE_PROBES_PER_POWER times.
  * A neighbor qualifies at a power when it answered at least

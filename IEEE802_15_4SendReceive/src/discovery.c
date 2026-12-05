@@ -5,13 +5,15 @@
  *   listen ~2 s for HEARTBEAT  <-------  broadcast HEARTBEAT every 1 s
  *                                        (address, hop, transmit power)
  *   if a neighbor qualifies: pick it (no sweep)
- *   otherwise:
+ *   if heard but none qualified: raise TX power on the existing sweep rungs
+ *   if nobody heard:
  *   PROBE at -20 dBm  (x3)   ------->   reply with HEARTBEAT (hop, parent, probe RSSI)
  *   PROBE at -16 dBm  (x3)   ------->   ...
  *   ...up to +8 dBm
  *   pick the best neighbor heard, then start joining (join.c)
  *
- * Why listen first? Neighbors already on the tree advertise every second.
+ * Why listen first? Neighbors already on the tree advertise every second, so a
+ * new or rejoining board can join them without the full -20..+8 dBm sweep.
  * Why sweep? A quiet channel (Test 6, no root) still has to search, and a
  * neighbor that answers at low power can be used at low power later.
  */
@@ -65,6 +67,29 @@ static uint8_t power_index_for_dbm(int16_t dbm)
     return best;
 }
 
+static bool heard_neighbor(const struct node *node)
+{
+    for (size_t i = 0; i < NODE_CANDIDATE_CAPACITY; i++) {
+        if (node->heard[i].valid) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Next sweep rung above the loudest advertisement we heard. */
+static uint8_t raise_power_index(const struct node *node)
+{
+    uint8_t idx = 0;
+
+    for (size_t i = 0; i < NODE_CANDIDATE_CAPACITY; i++) {
+        if (node->heard[i].valid && node->heard[i].power_index > idx) {
+            idx = node->heard[i].power_index;
+        }
+    }
+    return idx + 1u < POWER_COUNT ? (uint8_t)(idx + 1u) : idx;
+}
+
 static void listen_start(struct node *node)
 {
     node->power_index = 0;
@@ -77,11 +102,35 @@ static void listen_start(struct node *node)
     node_log(node, "DISCOVERY_LISTEN window_ms=%u", (unsigned int)NODE_LISTEN_MS);
 }
 
+static void sweep_start(struct node *node, uint8_t power_index, const char *reason)
+{
+    node->power_index = power_index;
+    node->probes_at_power = 0;
+    node->discovery_listen = false;
+    node->best.valid = false;
+    memset(node->heard, 0, sizeof(node->heard));
+    node->discovery_end_ms = 0;
+    node->next_probe_ms = node->now_ms;
+    node_log(node, "DISCOVERY_SWEEP reason=%s power_dbm=%d", reason,
+             (int)powers[node->power_index]);
+    send_probe(node);
+}
+
 void discovery_start(struct node *node)
 {
     node_log(node, "DISCOVERY_START levels=%u probes_per_power=%u listen_ms=%u",
              (unsigned int)POWER_COUNT, (unsigned int)NODE_PROBES_PER_POWER,
              (unsigned int)NODE_LISTEN_MS);
+    /* A listen-picked parent that then refused the join is still advertising
+     * (a full cluster head stays quiet only for PROBEs). Skip listen and sweep
+     * so a member can answer instead.
+     */
+    if (node->discovery_from_listen && node->parent_seen_ms == 0) {
+        node->discovery_from_listen = false;
+        sweep_start(node, 0, "listen_join_failed");
+        return;
+    }
+    node->discovery_from_listen = false;
     listen_start(node);
 }
 
@@ -233,11 +282,12 @@ void discovery_tick(struct node *node)
                 choose_parent(node);
                 return;
             }
-            node->power_index = 0;
-            node->probes_at_power = 0;
-            memset(node->heard, 0, sizeof(node->heard));
-            node_log(node, "DISCOVERY_LISTEN_DONE");
-            send_probe(node);
+            if (heard_neighbor(node)) {
+                sweep_start(node, raise_power_index(node), "raise_power");
+            } else {
+                node_log(node, "DISCOVERY_LISTEN_EMPTY");
+                sweep_start(node, 0, "listen_empty");
+            }
             return;
         }
         if (node->probes_at_power == NODE_PROBES_PER_POWER) {
@@ -252,10 +302,9 @@ void discovery_tick(struct node *node)
                 return;
             } else {
                 node_log(node, "DISCOVERY_EMPTY retry_after_ms=%u",
-                         (unsigned int)(node->next_probe_ms - node->now_ms));
-                node->power_index = 0;           /* Nobody heard: sweep again. */
-                node->probes_at_power = 0;
-                memset(node->heard, 0, sizeof(node->heard));
+                         (unsigned int)NODE_LISTEN_MS);
+                listen_start(node); /* Try advertisements again before another sweep. */
+                return;
             }
         }
     }
