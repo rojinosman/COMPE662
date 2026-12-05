@@ -10,8 +10,16 @@
 #define IEEE802154_TX_POWER_DBM 0 /* Normal power: heartbeats, replies, root. */
 #endif
 
-/* ---- Power-sweep discovery ----
- * A node probes at each power, lowest first, NODE_PROBES_PER_POWER times.
+/* ---- Discovery ----
+ * A new or rejoining board first listens NODE_LISTEN_MS for periodic HEARTBEAT
+ * advertisements (address, hop, transmit power). Neighbors already on the tree
+ * broadcast every NODE_HEARTBEAT_MS, so a quiet listen can pick a parent with
+ * the usual comparison rules and skip the PROBE sweep.
+ * If nobody qualifies, the board raises transmit power on the existing rungs
+ * below. If the listen window hears nobody, it falls back to a full sweep so a
+ * board with no network still searches (Test 6: no root, never DATA).
+ *
+ * Sweep: probe at each power, lowest first, NODE_PROBES_PER_POWER times.
  * A neighbor qualifies at a power when it answered at least
  * NODE_MIN_PROBE_REPLIES of those probes with RSSI >= NODE_MIN_DISCOVERY_RSSI_DBM
  * (at the last, loudest level the RSSI limit is not applied).
@@ -19,6 +27,7 @@
  * far node can still join; its parent then answers it just as loud.
  * After the whole sweep the best qualified neighbor becomes the parent.
  */
+#define NODE_LISTEN_MS 2000 /* Hear ~two 1 s heartbeats before probing. */
 #ifndef NODE_DISCOVERY_POWERS_DBM
 #define NODE_DISCOVERY_POWERS_DBM {-20, -16, -12, -8, -4, 0, 4, 8}
 #endif
