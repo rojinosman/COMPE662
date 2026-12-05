@@ -25,7 +25,8 @@ target_sources(app PRIVATE
 
 # NODE_ROLE can be passed as -DNODE_ROLE=ROLE_ROOT or ROLE_NODE.
 # src/main.c falls back to ROLE_NODE when this is unset.
-foreach(option NODE_ROLE NODE_MIN_RSSI_DBM NODE_TEST_DROP_TYPE NODE_TEST_DROP_COUNT
+foreach(option NODE_ROLE IEEE802154_TX_POWER_DBM NODE_MIN_RSSI_DBM
+    NODE_TEST_DROP_TYPE NODE_TEST_DROP_COUNT
     NODE_TEST_INVALID_PROBES NODE_TEST_HIDE_ROOT NODE_TEST_CLUSTER_LIMIT)
   if(DEFINED ${option})
     target_compile_definitions(app PRIVATE ${option}=${${option}})

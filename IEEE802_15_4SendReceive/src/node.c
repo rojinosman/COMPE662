@@ -90,8 +90,8 @@ struct message new_message(struct node *node, enum message_type type)
 }
 
 /* The power we "listen" at: radio ACKs go out at the radio's current power,
- * so between sends the radio sits at this level. Normally 0 dBm; louder while
- * a far child needs it, or if we ourselves needed a loud uplink.
+ * so between sends the radio sits at this level. Normally the TX cap; never
+ * above IEEE802154_TX_POWER_DBM, even for a loud child or loud uplink.
  */
 int16_t listening_power(const struct node *node)
 {
@@ -103,6 +103,9 @@ int16_t listening_power(const struct node *node)
     }
     if (node->now_ms < node->loud_child_until_ms && node->loud_child_dbm > power) {
         power = node->loud_child_dbm;
+    }
+    if (power > IEEE802154_TX_POWER_DBM) {
+        power = IEEE802154_TX_POWER_DBM;
     }
     return power;
 }
@@ -136,6 +139,9 @@ int send_message(struct node *node, const struct message *message, uint16_t mac_
         power = node->uplink_power_dbm;
     } else if (probe_reply && message->tx_dbm > power) {
         power = message->tx_dbm;
+    }
+    if (power > IEEE802154_TX_POWER_DBM) {
+        power = IEEE802154_TX_POWER_DBM;
     }
     copy.tx_dbm = (int8_t)power;
     ret = message_encode(&copy, data, sizeof(data));

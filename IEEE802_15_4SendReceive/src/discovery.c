@@ -9,11 +9,11 @@
  *   if nobody heard:
  *   PROBE at -20 dBm  (x3)   ------->   reply with HEARTBEAT (hop, parent, probe RSSI)
  *   PROBE at -16 dBm  (x3)   ------->   ...
- *   ...up to +8 dBm
+ *   ...up to IEEE802154_TX_POWER_DBM (-4 dBm)
  *   pick the best neighbor heard, then start joining (join.c)
  *
  * Why listen first? Neighbors already on the tree advertise every second, so a
- * new or rejoining board can join them without the full -20..+8 dBm sweep.
+ * new or rejoining board can join them without the full -20..-4 dBm sweep.
  * Why sweep? A quiet channel (Test 6, no root) still has to search, and a
  * neighbor that answers at low power can be used at low power later.
  */
@@ -141,7 +141,7 @@ static bool strong_link(const struct parent_candidate *c)
 }
 
 /* RSSI rises about 1 dB for each extra 1 dB of transmit power, so this
- * estimates what the link to c would read at normal power (0 dBm).
+ * estimates what the link to c would read at the capped normal power.
  */
 static int normal_power_rssi(const struct parent_candidate *c)
 {
@@ -149,7 +149,7 @@ static int normal_power_rssi(const struct parent_candidate *c)
 }
 
 /* Is the link to "preferred" good enough to take it over "other"?
- * Yes if it is better than NODE_HOP_RSSI_DBM (estimated at 0 dBm), or if it
+ * Yes if it is better than NODE_HOP_RSSI_DBM (estimated at the TX cap), or if it
  * needs at most NODE_HOP_POWER_MARGIN_DB more transmit power than "other".
  */
 static bool worth_taking(const struct parent_candidate *preferred,
@@ -218,7 +218,7 @@ static unsigned int count_bits(uint8_t mask)
 }
 
 /* End of one power level: promote every neighbor that qualified. The RSSI
- * floor applies at every rung, including +8 dBm, so range stays ~1 ft.
+ * floor applies at every rung, including the TX cap, so range stays ~1 ft.
  */
 static void finish_power_level(struct node *node)
 {

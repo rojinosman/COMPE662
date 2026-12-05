@@ -7,7 +7,7 @@
 #define IEEE802154_CHANNEL 15
 #define IEEE802154_PAN_ID 0x1234
 #ifndef IEEE802154_TX_POWER_DBM
-#define IEEE802154_TX_POWER_DBM 0 /* Normal power: heartbeats, replies, root. */
+#define IEEE802154_TX_POWER_DBM (-4) /* Desk cap: heartbeats, DATA, max probe. */
 #endif
 
 /* ---- Discovery ----
@@ -22,16 +22,20 @@
  * Sweep: probe at each power, lowest first, NODE_PROBES_PER_POWER times.
  * A neighbor qualifies at a power when it answered at least
  * NODE_MIN_PROBE_REPLIES of those probes with RSSI >= NODE_MIN_RSSI_DBM.
- * The same floor applies to heartbeat-first listen and to every sweep rung
- * (including +8 dBm), so a board only parents a neighbor about a foot away.
- * Desk calibration 2026-12-04 (four boards on a table): RSSI median -55 dBm,
- * typical -29..-56, weak tail -68. NODE_MIN_RSSI_DBM -60 keeps the typical
- * 1 ft links and drops the far tail.
+ * The same floor applies to heartbeat-first listen and to every sweep rung.
+ * Transmit power is capped at IEEE802154_TX_POWER_DBM (-4 dBm): no 0/+4/+8 dBm
+ * shouting, so a board about a foot away still clears NODE_MIN_RSSI_DBM (-60)
+ * while across-the-desk / room-scale links fall through the floor. Cluster
+ * tests then use physical 1 ft spacing (joiner next to a member, farther from
+ * the root) without NODE_TEST_HIDE_ROOT.
+ * Desk calibration 2026-12-04 at 0 dBm: RSSI median -55, typical -29..-56,
+ * close placement -46..-58, across-desk tail -62..-70. At -4 dBm those 1 ft
+ * links sit around -50..-62 and still pass -60; the far tail does not.
  * After the whole sweep the best qualified neighbor becomes the parent.
  */
 #define NODE_LISTEN_MS 2000 /* Hear ~two 1 s heartbeats before probing. */
 #ifndef NODE_DISCOVERY_POWERS_DBM
-#define NODE_DISCOVERY_POWERS_DBM {-20, -16, -12, -8, -4, 0, 4, 8}
+#define NODE_DISCOVERY_POWERS_DBM {-20, -16, -12, -8, -4}
 #endif
 #ifndef NODE_PROBES_PER_POWER
 #define NODE_PROBES_PER_POWER 3
@@ -45,7 +49,7 @@
 #endif
 #define NODE_MIN_DISCOVERY_RSSI_DBM NODE_MIN_RSSI_DBM
 /* When to hop instead of taking the neighbor with fewer hops (usually the root):
- * - its link is better than NODE_HOP_RSSI_DBM (estimated at 0 dBm): take it;
+ * - its link is better than NODE_HOP_RSSI_DBM (estimated at the TX cap): take it;
  * - otherwise take it unless it needs more than NODE_HOP_POWER_MARGIN_DB extra
  *   transmit power. With 4 dB steps: one step more -> take it; two or more -> hop.
  */
