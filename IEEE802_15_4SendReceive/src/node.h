@@ -2,9 +2,9 @@
  *
  * State machine (ordinary nodes; the root is always CLUSTERHEAD of network 1):
  *
- *   UNREGISTERED --probe timer--> PROBING --sweep found parent--> WAITING_FOR_JOIN_RESPONSE
- *        ^                           |                                   |
- *        |                           | no parent: keep probing           | JOIN_RESP OK
+ *   UNREGISTERED --timer--> PROBING --listen or sweep found parent--> WAITING_FOR_JOIN_RESPONSE
+ *        ^                    |                                              |
+ *        |                    | no parent: listen, then probe if empty       | JOIN_RESP OK
  *        |                                                               v
  *        +---- join refused / retries used up / parent lost ---- REGISTERED (member N:1..253)
  *                                                                 or CLUSTERHEAD (N:254)
@@ -134,6 +134,7 @@ struct node {
     uint8_t power_index;        /* Current level in the sweep. */
     uint8_t probes_at_power;
     bool discovery_listen;      /* True while the heartbeat listen window is open. */
+    bool discovery_from_listen; /* Last parent was chosen from advertisements. */
     uint64_t next_probe_ms;
     uint64_t discovery_end_ms;  /* 0 = no listen/reply window open. */
     struct parent_candidate best;

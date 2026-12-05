@@ -12,8 +12,10 @@
 
 /* ---- Discovery ----
  * A new or rejoining board first listens NODE_LISTEN_MS for periodic HEARTBEAT
- * advertisements (address, hop, transmit power). After the window it runs the
- * power sweep below.
+ * advertisements (address, hop, transmit power). Neighbors already on the tree
+ * broadcast every NODE_HEARTBEAT_MS, so a quiet listen can pick a parent with
+ * the usual comparison rules and skip the PROBE sweep.
+ * After the window, if nobody qualified, it runs the power sweep below.
  *
  * Sweep: probe at each power, lowest first, NODE_PROBES_PER_POWER times.
  * A neighbor qualifies at a power when it answered at least

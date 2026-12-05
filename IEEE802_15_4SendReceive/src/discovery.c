@@ -4,7 +4,9 @@
  * Joining node                          Registered neighbors (root or nodes)
  *   listen ~2 s for HEARTBEAT  <-------  broadcast HEARTBEAT every 1 s
  *                                        (address, hop, transmit power)
- *   then PROBE at -20 dBm (x3) ------->  reply with HEARTBEAT (hop, parent, probe RSSI)
+ *   if a neighbor qualifies: pick it (no sweep)
+ *   otherwise:
+ *   PROBE at -20 dBm  (x3)   ------->   reply with HEARTBEAT (hop, parent, probe RSSI)
  *   PROBE at -16 dBm  (x3)   ------->   ...
  *   ...up to +8 dBm
  *   pick the best neighbor heard, then start joining (join.c)
@@ -186,6 +188,22 @@ static void finish_power_level(struct node *node)
     }
 }
 
+/* End of the heartbeat listen window: promote every strong advertisement.
+ * Weak links wait for the sweep (its last rung still accepts them).
+ */
+static void finish_listen(struct node *node)
+{
+    for (size_t i = 0; i < NODE_CANDIDATE_CAPACITY; i++) {
+        struct parent_candidate *c = &node->heard[i];
+        if (c->valid && strong_link(c) && better_parent(c, &node->best)) {
+            node->best = *c;
+            node_log(node, "CANDIDATE parent=%u:%u hop=%u rssi=%d tested_dbm=%d replies=%u",
+                     c->address >> 8, c->address & 0xffu, (unsigned int)c->hop,
+                     (int)c->rssi, (int)powers[c->power_index], count_bits(c->reply_mask));
+        }
+    }
+}
+
 /* Sweep finished: use the best neighbor. Uplink power is one level above the
  * level where it qualified, as a safety margin.
  */
@@ -209,6 +227,12 @@ void discovery_tick(struct node *node)
         node->discovery_end_ms = 0; /* Listen or probe-reply window closed. */
         if (node->discovery_listen) {
             node->discovery_listen = false;
+            finish_listen(node);
+            if (node->best.valid) {
+                node->discovery_from_listen = true;
+                choose_parent(node);
+                return;
+            }
             node->power_index = 0;
             node->probes_at_power = 0;
             memset(node->heard, 0, sizeof(node->heard));
@@ -223,6 +247,7 @@ void discovery_tick(struct node *node)
                 node->probes_at_power = 0;
                 memset(node->heard, 0, sizeof(node->heard));
             } else if (node->best.valid) {
+                node->discovery_from_listen = false;
                 choose_parent(node);
                 return;
             } else {
