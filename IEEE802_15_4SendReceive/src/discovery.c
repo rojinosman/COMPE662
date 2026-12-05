@@ -1,13 +1,17 @@
-/* Discovery: PROBE, HEARTBEAT, the power sweep, and choosing a parent.
+/* Discovery: listen for HEARTBEAT advertisements, then PROBE / power sweep,
+ * and choosing a parent.
  *
  * Joining node                          Registered neighbors (root or nodes)
- *   PROBE at -20 dBm  (x3)   ------->   reply with HEARTBEAT (hop, parent, probe RSSI)
+ *   listen ~2 s for HEARTBEAT  <-------  broadcast HEARTBEAT every 1 s
+ *                                        (address, hop, transmit power)
+ *   then PROBE at -20 dBm (x3) ------->  reply with HEARTBEAT (hop, parent, probe RSSI)
  *   PROBE at -16 dBm  (x3)   ------->   ...
- *   ...up to 0 dBm
+ *   ...up to +8 dBm
  *   pick the best neighbor heard, then start joining (join.c)
  *
- * Why sweep? A neighbor that answers at low power can be used at low power,
- * which saves energy on every later DATA packet.
+ * Why listen first? Neighbors already on the tree advertise every second.
+ * Why sweep? A quiet channel (Test 6, no root) still has to search, and a
+ * neighbor that answers at low power can be used at low power later.
  */
 
 #include "node_internal.h"
@@ -44,15 +48,39 @@ static void send_probe(struct node *node)
     (void)send_message(node, &probe, BROADCAST_ADDRESS);
 }
 
-void discovery_start(struct node *node)
+/* Map a neighbor's advertised tx_dbm onto the lowest sweep rung that
+ * already covers that power (they reached us at this loudness).
+ */
+static uint8_t power_index_for_dbm(int16_t dbm)
+{
+    uint8_t best = 0;
+
+    for (size_t i = 0; i < POWER_COUNT; i++) {
+        if (powers[i] <= dbm) {
+            best = (uint8_t)i;
+        }
+    }
+    return best;
+}
+
+static void listen_start(struct node *node)
 {
     node->power_index = 0;
     node->probes_at_power = 0;
+    node->discovery_listen = true;
     node->best.valid = false;
     memset(node->heard, 0, sizeof(node->heard));
-    node_log(node, "DISCOVERY_START levels=%u probes_per_power=%u",
-             (unsigned int)POWER_COUNT, (unsigned int)NODE_PROBES_PER_POWER);
-    send_probe(node);
+    node->discovery_end_ms = node->now_ms + NODE_LISTEN_MS;
+    node->next_probe_ms = node->discovery_end_ms;
+    node_log(node, "DISCOVERY_LISTEN window_ms=%u", (unsigned int)NODE_LISTEN_MS);
+}
+
+void discovery_start(struct node *node)
+{
+    node_log(node, "DISCOVERY_START levels=%u probes_per_power=%u listen_ms=%u",
+             (unsigned int)POWER_COUNT, (unsigned int)NODE_PROBES_PER_POWER,
+             (unsigned int)NODE_LISTEN_MS);
+    listen_start(node);
 }
 
 /* A strong link is one at NODE_MIN_DISCOVERY_RSSI_DBM (-80) or better. */
@@ -178,7 +206,16 @@ static void choose_parent(struct node *node)
 void discovery_tick(struct node *node)
 {
     if (node->discovery_end_ms != 0 && node->now_ms >= node->discovery_end_ms) {
-        node->discovery_end_ms = 0; /* Reply window for the last probe closed. */
+        node->discovery_end_ms = 0; /* Listen or probe-reply window closed. */
+        if (node->discovery_listen) {
+            node->discovery_listen = false;
+            node->power_index = 0;
+            node->probes_at_power = 0;
+            memset(node->heard, 0, sizeof(node->heard));
+            node_log(node, "DISCOVERY_LISTEN_DONE");
+            send_probe(node);
+            return;
+        }
         if (node->probes_at_power == NODE_PROBES_PER_POWER) {
             finish_power_level(node);
             if (node->power_index + 1u < POWER_COUNT) {
@@ -246,6 +283,63 @@ static int record_reply(struct node *node, const struct message *message,
     } else if (rssi < slot->rssi) {
         slot->rssi = rssi; /* Keep the worst reading seen. */
     }
+    return 0;
+}
+
+/* Record a periodic HEARTBEAT advertisement during the listen window. */
+static int record_advertisement(struct node *node, const struct message *message,
+                                const struct node_rx *rx)
+{
+    struct parent_candidate *slot = NULL;
+    uint8_t power_index = power_index_for_dbm(message->tx_dbm);
+    unsigned int heard;
+    int16_t rssi = rx->rssi;
+    bool rssi_available = rx->rssi_available;
+
+    if (rssi_available && (message->flags & MESSAGE_FLAG_RSSI_VALID) != 0 &&
+        message->link_rssi < rssi) {
+        rssi = message->link_rssi;
+    } else if (!rssi_available && (message->flags & MESSAGE_FLAG_RSSI_VALID) != 0) {
+        rssi = message->link_rssi;
+        rssi_available = true;
+    }
+
+    for (size_t i = 0; i < NODE_CANDIDATE_CAPACITY; i++) {
+        if (node->heard[i].valid && node->heard[i].address == message->source) {
+            slot = &node->heard[i];
+            break;
+        }
+        if (!node->heard[i].valid && slot == NULL) {
+            slot = &node->heard[i];
+        }
+    }
+    if (slot == NULL) {
+        return -ENOSPC;
+    }
+    if (!slot->valid) {
+        slot->valid = true;
+        slot->address = message->source;
+        slot->rssi = rssi;
+        slot->rssi_available = rssi_available;
+        slot->power_index = power_index;
+    }
+    slot->parent = message->parent;
+    slot->hop = message->hop;
+    if (power_index < slot->power_index) {
+        slot->power_index = power_index; /* They also reached us quieter. */
+    }
+    heard = count_bits(slot->reply_mask);
+    if (heard < 8) {
+        slot->reply_mask |= (uint8_t)(1u << heard);
+    }
+    if (!rssi_available) {
+        slot->rssi_available = false;
+    } else if (rssi < slot->rssi) {
+        slot->rssi = rssi;
+    }
+    node_log(node, "DISCOVERY_HEARD parent=%u:%u hop=%u rssi=%d tx_dbm=%d",
+             message->source >> 8, message->source & 0xffu, (unsigned int)message->hop,
+             (int)rssi, (int)message->tx_dbm);
     return 0;
 }
 
@@ -325,6 +419,10 @@ int on_heartbeat(struct node *node, const struct message *message, const struct 
     }
 
     if ((message->flags & MESSAGE_FLAG_ADVERTISEMENT) != 0) {
+        if (node->state == NODE_PROBING && node->discovery_listen &&
+            node->discovery_end_ms != 0 && node->now_ms < node->discovery_end_ms) {
+            return record_advertisement(node, message, rx);
+        }
         if (node->role == ROLE_NODE && is_registered(node) && message->source == node->parent) {
             if (message->hop + 1u != node->hop || message->parent == node->address) {
                 rejoin(node, "parent moved in the tree");
