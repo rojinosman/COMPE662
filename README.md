@@ -7,8 +7,9 @@ a parent, joins through it, and sends its readings toward the root. A node that
 joins through an ordinary member starts a new cluster and becomes its cluster
 head (N:254).
 
-Boards use channel **15** and PAN **0x1234**. Packets are 37 bytes (protocol
-version 4).
+Boards use channel **15** and PAN **0x1234**. Packets are OZ version **5**: a
+12-byte common header (signature, version, type, src, dst, seq, txn) plus
+type-only fields. Payloads are 25–31 bytes depending on the type.
 
 ## Start here
 

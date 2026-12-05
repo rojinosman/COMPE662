@@ -1,6 +1,20 @@
-/* The application packet: message types, addresses, and the 37-byte format.
+/* The application packet: message types, addresses, and the OZ v5 format.
  * Every board uses message_encode()/message_decode() so all of them agree on
- * the same byte layout. The full table is in docs/PROTOCOL.md.
+ * the same byte layout. Protocol behavior is unchanged from v4; only the
+ * on-air payload shrank.
+ *
+ * Common header (12 bytes, little-endian):
+ *   0  2  'O''Z'
+ *   2  1  version (5)
+ *   3  1  type
+ *   4  2  source
+ *   6  2  destination
+ *   8  2  sequence
+ *  10  2  transaction
+ *
+ * Type bodies follow the header and contain only fields that type uses.
+ * Sizes: PROBE 25, HEARTBEAT 31, JOIN_REQ 28, JOIN_RESP 30,
+ *        JOIN_ACK 29, DATA 31, NETID_REQ 28, NETID_RESP 31.
  */
 
 #ifndef MESSAGE_H
@@ -48,8 +62,9 @@ enum message_status {
 #define BROADCAST_ADDRESS 0xffffu  /* 255:255 */
 #define UNASSIGNED_ADDRESS 0xfffeu /* 255:254, used before the root assigns one. */
 
-#define MESSAGE_PROTOCOL_VERSION 4
-#define MESSAGE_WIRE_SIZE 37
+#define MESSAGE_PROTOCOL_VERSION 5
+#define MESSAGE_HEADER_SIZE 12
+#define MESSAGE_MAX_WIRE_SIZE 31
 #define MESSAGE_MAX_TTL 16
 
 struct message {
@@ -71,6 +86,9 @@ struct message {
     int16_t link_rssi;     /* RSSI the replying parent measured on the probe. */
 };
 
+/* On-air size of this type, or 0 if the type is unknown. */
+size_t message_wire_size(enum message_type type);
+/* Returns the payload length on success, or a negative errno. */
 int message_encode(const struct message *message, uint8_t *buffer, size_t capacity);
 int message_decode(const uint8_t *buffer, size_t length, struct message *message);
 const char *message_type_name(enum message_type type);
