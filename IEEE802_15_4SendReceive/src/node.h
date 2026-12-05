@@ -2,16 +2,16 @@
  *
  * State machine (ordinary nodes; the root is always CLUSTERHEAD of network 1):
  *
- *   UNREGISTERED --probe timer--> PROBING --sweep found parent--> WAITING_FOR_JOIN_RESPONSE
- *        ^                           |                                   |
- *        |                           | no parent: keep probing           | JOIN_RESP OK
+ *   UNREGISTERED --timer--> PROBING --listen or sweep found parent--> WAITING_FOR_JOIN_RESPONSE
+ *        ^                    |                                              |
+ *        |                    | no parent: listen, then probe if empty       | JOIN_RESP OK
  *        |                                                               v
  *        +---- join refused / retries used up / parent lost ---- REGISTERED (member N:1..253)
  *                                                                 or CLUSTERHEAD (N:254)
  *   REGISTERED --a new board joins through us, root gives it a network ID--> ROUTER
  *
  * Code map:  node.c       init, main dispatch, sending, rejoin
- *            discovery.c  PROBE, HEARTBEAT, power sweep, parent choice
+ *            discovery.c  HEARTBEAT listen, PROBE, power sweep, parent choice
  *            join.c       JOIN_REQ / JOIN_RESP / JOIN_ACK (joiner, cluster head)
  *            cluster.c    NETID_REQ / NETID_RESP (router, relays, root)
  *            data.c       sensor DATA, root bookkeeping and status print
@@ -133,10 +133,12 @@ struct node {
     /* Discovery */
     uint8_t power_index;        /* Current level in the sweep. */
     uint8_t probes_at_power;
+    bool discovery_listen;      /* True while the heartbeat listen window is open. */
+    bool discovery_from_listen; /* Last parent was chosen from advertisements. */
     uint64_t next_probe_ms;
-    uint64_t discovery_end_ms;  /* 0 = no reply window open. */
+    uint64_t discovery_end_ms;  /* 0 = no listen/reply window open. */
     struct parent_candidate best;
-    struct parent_candidate heard[NODE_CANDIDATE_CAPACITY]; /* This power level only. */
+    struct parent_candidate heard[NODE_CANDIDATE_CAPACITY]; /* Listen window or this power level. */
     int16_t uplink_power_dbm;   /* Power used for sends to the parent. */
     int16_t loud_child_dbm;     /* A far child needs us this loud... */
     uint64_t loud_child_until_ms; /* ...until this time (refreshed by its packets). */

@@ -2,9 +2,10 @@
 
 This application connects nRF52840 boards (OzturkLab board) in a cluster tree.
 The root (1:254) hands out addresses and collects sensor readings. Each node
-finds neighbors with a power sweep, picks a parent, joins through it, and sends
-its readings toward the root. A node that joins through an ordinary member
-starts a new cluster and becomes its cluster head (N:254).
+listens for neighbor heartbeats (then power-sweeps if the air is quiet), picks
+a parent, joins through it, and sends its readings toward the root. A node that
+joins through an ordinary member starts a new cluster and becomes its cluster
+head (N:254).
 
 Boards use channel **15** and PAN **0x1234**. Packets are 37 bytes (protocol
 version 4).
