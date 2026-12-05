@@ -23,8 +23,9 @@ target_sources(app PRIVATE
   src/cluster.c
 )
 
-# The role is set in src/main.c (NODE_ROLE), not here.
-foreach(option NODE_TEST_DROP_TYPE NODE_TEST_DROP_COUNT
+# NODE_ROLE can be passed as -DNODE_ROLE=ROLE_ROOT or ROLE_NODE.
+# src/main.c falls back to ROLE_NODE when this is unset.
+foreach(option NODE_ROLE NODE_MIN_RSSI_DBM NODE_TEST_DROP_TYPE NODE_TEST_DROP_COUNT
     NODE_TEST_INVALID_PROBES NODE_TEST_HIDE_ROOT NODE_TEST_CLUSTER_LIMIT)
   if(DEFINED ${option})
     target_compile_definitions(app PRIVATE ${option}=${${option}})

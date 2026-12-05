@@ -134,10 +134,10 @@ void discovery_start(struct node *node)
     listen_start(node);
 }
 
-/* A strong link is one at NODE_MIN_DISCOVERY_RSSI_DBM (-80) or better. */
+/* A strong link is one at NODE_MIN_RSSI_DBM or better (~1 ft on the desk). */
 static bool strong_link(const struct parent_candidate *c)
 {
-    return c->rssi_available && c->rssi >= NODE_MIN_DISCOVERY_RSSI_DBM;
+    return c->rssi_available && c->rssi >= NODE_MIN_RSSI_DBM;
 }
 
 /* RSSI rises about 1 dB for each extra 1 dB of transmit power, so this
@@ -217,18 +217,15 @@ static unsigned int count_bits(uint8_t mask)
     return count;
 }
 
-/* End of one power level: promote every neighbor that qualified. At full
- * power the RSSI limit is dropped, so a weak but working link still joins.
+/* End of one power level: promote every neighbor that qualified. The RSSI
+ * floor applies at every rung, including +8 dBm, so range stays ~1 ft.
  */
 static void finish_power_level(struct node *node)
 {
-    bool last_level = node->power_index + 1u == POWER_COUNT;
-
     for (size_t i = 0; i < NODE_CANDIDATE_CAPACITY; i++) {
         struct parent_candidate *c = &node->heard[i];
-        bool strong = strong_link(c);
         if (c->valid && count_bits(c->reply_mask) >= NODE_MIN_PROBE_REPLIES &&
-            (strong || last_level) && better_parent(c, &node->best)) {
+            strong_link(c) && better_parent(c, &node->best)) {
             node->best = *c;
             node_log(node, "CANDIDATE parent=%u:%u hop=%u rssi=%d tested_dbm=%d replies=%u",
                      c->address >> 8, c->address & 0xffu, (unsigned int)c->hop,
@@ -238,7 +235,7 @@ static void finish_power_level(struct node *node)
 }
 
 /* End of the heartbeat listen window: promote every strong advertisement.
- * Weak links wait for the sweep (its last rung still accepts them).
+ * Weaker neighbors are ignored (they are past the ~1 ft RSSI floor).
  */
 static void finish_listen(struct node *node)
 {
